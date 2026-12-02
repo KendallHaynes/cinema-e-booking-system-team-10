@@ -4,6 +4,10 @@ import com.cinema.cinema_backend.model.Movie;
 import com.cinema.cinema_backend.controller.CreateMovieRequest;
 import com.cinema.cinema_backend.repository.MovieRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import java.util.List;
 
@@ -17,19 +21,29 @@ public class MovieService {
     }
 
     public List<Movie> getAllMovies() {
-        return movieRepository.findAll();
+        return uniqueByTitle(movieRepository.findAll());
     }
 
     public List<Movie> searchMovies(String title) {
-        return movieRepository.findByTitleContainingIgnoreCase(title);
+        return uniqueByTitle(movieRepository.findByTitleContainingIgnoreCase(title));
     }
 
     public List<Movie> filterByGenre(String genre) {
-        return movieRepository.findByGenreIgnoreCase(genre);
+        return uniqueByTitle(movieRepository.findByGenreIgnoreCase(genre));
     }
 
     public List<Movie> getMoviesByStatus(String status) {
-        return movieRepository.findByStatus(status);
+        return uniqueByTitle(movieRepository.findByStatus(status));
+    }
+
+    private List<Movie> uniqueByTitle(List<Movie> source) {
+        Map<String, Movie> unique = new LinkedHashMap<>();
+        source.forEach(movie -> {
+            if (movie.getTitle() != null) {
+                unique.putIfAbsent(movie.getTitle().trim().toLowerCase(), movie);
+            }
+        });
+        return List.copyOf(unique.values());
     }
 
     public Movie getMovieById(Long id) {
@@ -37,8 +51,17 @@ public class MovieService {
     }
 
     public Movie createMovie(CreateMovieRequest request) {
+        String title = request.title().trim();
+        boolean duplicate = movieRepository.findAll().stream()
+                .anyMatch(movie -> movie.getTitle() != null
+                        && movie.getTitle().trim().equalsIgnoreCase(title));
+        if (duplicate) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A movie with this title already exists.");
+        }
+
         Movie movie = new Movie();
-        movie.setTitle(request.title().trim());
+        movie.setTitle(title);
         movie.setGenre(request.genre().trim());
         movie.setRating(blankToNull(request.rating()));
         movie.setDescription(request.description().trim());

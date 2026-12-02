@@ -41,3 +41,23 @@ export function reserveShowtimeSeats(showId, showSeatIds, ticketCount) {
 export function confirmCheckoutEmail(showId, email) {
   return sendBookingRequest(showId, 'checkout-email', 'POST', { email });
 }
+
+export function checkoutShowtime(details) {
+  return sendBookingRequest(details.showId, 'unused', 'POST', details);
+}
+
+export function submitCheckout(details) {
+  return request('/api/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(details)
+  });
+}
+
+export function getOrderHistory() {
+  return request('/api/orders');
+}
+
+export function getRecommendations(limit = 3) {
+  return request(`/api/recommendations?limit=${limit}`);
+}

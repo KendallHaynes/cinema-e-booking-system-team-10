@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "promotions")
@@ -30,6 +31,15 @@ public class Promotion {
 
     @Column(name = "endDate", nullable = false)
     private LocalDate endDate;
+
+    @Column(name = "lastSentAt")
+    private LocalDateTime lastSentAt;
+
+    @Column(name = "lastEmailsSent", nullable = false)
+    private int lastEmailsSent;
+
+    @Column(name = "lastEmailFailures", nullable = false)
+    private int lastEmailFailures;
 
     protected Promotion() {
     }
@@ -59,5 +69,25 @@ public class Promotion {
 
     public LocalDate getEndDate() {
         return endDate;
+    }
+
+    public LocalDateTime getLastSentAt() {
+        return lastSentAt;
+    }
+
+    public int getLastEmailsSent() {
+        return lastEmailsSent;
+    }
+
+    public int getLastEmailFailures() {
+        return lastEmailFailures;
+    }
+
+    public void recordEmailResult(int emailsSent, int emailFailures, LocalDateTime sentAt) {
+        lastEmailsSent = emailsSent;
+        lastEmailFailures = emailFailures;
+        if (emailsSent > 0) {
+            lastSentAt = sentAt;
+        }
     }
 }

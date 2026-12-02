@@ -11,6 +11,7 @@ import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import AdminPortalPage from './pages/AdminPortalPage';
 import EditProfilePage from './pages/EditProfilePage';
+import OrdersPage from './pages/OrdersPage';
 import './App.css';
 
 function MainContent() {
@@ -44,6 +45,7 @@ function MainContent() {
           />
         )}
         {activePage === 'forgot-password' && <ForgotPasswordPage onBackToLogin={navigateLogin} />}
+        {activePage === 'orders' && <OrdersPage />}
         {activePage === 'profile' && (
           <EditProfilePage onBack={navigateHome} onSessionExpired={navigateLogin} />
         )}

@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { createMovie, createPromotion, scheduleShowtime } from '../api/authApi';
+import {
+  createMovie,
+  createPromotion,
+  getPromotionHistory,
+  resendPromotion,
+  scheduleShowtime
+} from '../api/authApi';
 import { getAllMovies } from '../api/movieApi';
 import { getShowroomList, getShowtimes } from '../api/showtimeApi';
 import { useMovieContext } from '../context/MovieContext';
@@ -52,6 +58,9 @@ export default function AdminPortalPage({ user, onLogout }) {
   const [movies, setMovies] = useState([]);
   const [showrooms, setShowrooms] = useState([]);
   const [showtimes, setShowtimes] = useState([]);
+  const [promotionHistory, setPromotionHistory] = useState([]);
+  const [promotionHistoryLoaded, setPromotionHistoryLoaded] = useState(false);
+  const [resendingPromotionId, setResendingPromotionId] = useState(null);
   const [scheduleForm, setScheduleForm] = useState({ movieId: '', roomId: '', dateTime: '' });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -83,6 +92,24 @@ export default function AdminPortalPage({ user, onLogout }) {
       ignore = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (selectedSection !== 'Manage Promotions') return undefined;
+    let ignore = false;
+    getPromotionHistory()
+      .then((history) => {
+        if (!ignore) setPromotionHistory(history);
+      })
+      .catch((requestError) => {
+        if (!ignore) setError(requestError.message || 'Could not load promotion history.');
+      })
+      .finally(() => {
+        if (!ignore) setPromotionHistoryLoaded(true);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [selectedSection]);
 
   const availableRooms = showrooms.filter((room) => !showtimes.some((show) =>
     show.roomId === room.roomId && show.dateTime.slice(0, 16) === scheduleForm.dateTime
@@ -170,10 +197,38 @@ export default function AdminPortalPage({ user, onLogout }) {
           ? `Promotion created. ${result.emailsSent} subscriber email(s) sent; ${result.emailFailures} failed. Check your SMTP configuration.`
           : `Promotion created. Email sent to ${result.emailsSent} subscribed customer(s).`
       );
+      try {
+        setPromotionHistory(await getPromotionHistory());
+      } catch (refreshError) {
+        setError(`Promotion was created, but history could not be refreshed: ${refreshError.message}`);
+      }
     } catch (requestError) {
       setError(requestError.message || 'Could not create the promotion.');
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function sendExistingPromotion(promotion) {
+    setError('');
+    setMessage('');
+    setResendingPromotionId(promotion.promotionId);
+    try {
+      const result = await resendPromotion(promotion.promotionId);
+      setMessage(
+        result.emailFailures
+          ? `Promotion resent. ${result.emailsSent} subscriber email(s) sent; ${result.emailFailures} failed.`
+          : `Promotion resent to ${result.emailsSent} subscribed customer(s).`
+      );
+      try {
+        setPromotionHistory(await getPromotionHistory());
+      } catch (refreshError) {
+        setError(`Promotion was resent, but history could not be refreshed: ${refreshError.message}`);
+      }
+    } catch (requestError) {
+      setError(requestError.message || 'Could not resend this promotion.');
+    } finally {
+      setResendingPromotionId(null);
     }
   }
 
@@ -277,7 +332,7 @@ export default function AdminPortalPage({ user, onLogout }) {
 
         {selectedSection === 'Manage Promotions' && (
           <section aria-labelledby="admin-promotion-heading">
-            <h2 id="admin-promotion-heading">Create a promotion</h2>
+            <h2 id="admin-promotion-heading">Promotions</h2>
             <p className="registration-intro">Fields marked * are required. The promotion email is sent only to active customers who subscribed to promotion emails.</p>
             <form className="sprint3-admin-form" onSubmit={submitPromotion}>
               <label className="sprint3-full-width">Promotion name *<input required maxLength="100" value={promotionForm.name} onChange={(event) => setPromotionForm({ ...promotionForm, name: event.target.value })} /></label>
@@ -288,6 +343,47 @@ export default function AdminPortalPage({ user, onLogout }) {
                 {submitting ? 'Creating and sending…' : 'Create Promotion and Email Subscribers'}
               </button>
             </form>
+
+            <div className="sprint3-showtime-list" aria-labelledby="promotion-history-heading">
+              <h3 id="promotion-history-heading">Promotion history</h3>
+              <p className="registration-intro">Resending sends the saved offer and its original dates to the current active subscribers. Expired promotions cannot be resent.</p>
+              {!promotionHistoryLoaded ? (
+                <p role="status">Loading promotion history…</p>
+              ) : promotionHistory.length === 0 ? (
+                <p>No saved promotions yet.</p>
+              ) : (
+                promotionHistory.map((promotion) => {
+                  const expired = promotion.endDate < today;
+                  return (
+                    <article className="booking-section-card" key={promotion.promotionId}>
+                      <h4>{promotion.name} — {promotion.discountPercentage}% off</h4>
+                      <p>Valid {promotion.startDate} through {promotion.endDate}</p>
+                      <p>
+                        {promotion.lastSentAt
+                          ? `Last sent ${new Date(promotion.lastSentAt).toLocaleString()}`
+                          : 'No successful send recorded (older promotions may not have send history).'}
+                      </p>
+                      <p>
+                        Latest send: {promotion.lastEmailsSent} delivered,
+                        {' '}{promotion.lastEmailFailures} failed.
+                      </p>
+                      <button
+                        type="button"
+                        className="registration-submit"
+                        disabled={expired || submitting || resendingPromotionId !== null}
+                        onClick={() => sendExistingPromotion(promotion)}
+                      >
+                        {resendingPromotionId === promotion.promotionId
+                          ? 'Sending…'
+                          : expired
+                            ? 'Expired — cannot resend'
+                            : 'Send to subscribers again'}
+                      </button>
+                    </article>
+                  );
+                })
+              )}
+            </div>
           </section>
         )}
         {selectedSection === 'Manage Users' && <p>User management is not required for this sprint.</p>}

@@ -66,8 +66,8 @@ with seeding enabled, waits for the seed to complete, then starts it normally.
 - Creates the admin account if it does not exist.
 - Updates the matching admin account's name, role, and password if it already
   exists. Passwords are stored as BCrypt hashes.
-- Ensures every movie in the catalog has three future showtimes with seat
-  maps, using the configured demo auditoriums.
+- Ensures every currently playing movie has three future showtimes with seat
+  maps, using the configured demo auditoriums. Coming-soon movies are excluded.
 - Does not seed customer accounts, favorites, addresses, or payment cards.
 
 Because seeding updates the admin password each time it runs, keep

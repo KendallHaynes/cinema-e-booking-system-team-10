@@ -62,7 +62,10 @@ public class ShowtimeService {
         List<Showtime> showtimes = movieId == null
                 ? showtimeRepository.findByDateTimeAfterOrderByDateTimeAsc(LocalDateTime.now())
                 : showtimeRepository.findByMovieMovieIdAndDateTimeAfterOrderByDateTimeAsc(movieId, LocalDateTime.now());
-        return showtimes.stream().map(this::toResponse).toList();
+        return showtimes.stream()
+                .filter(showtime -> "CURRENTLY_RUNNING".equals(showtime.getMovie().getStatus()))
+                .map(this::toResponse)
+                .toList();
     }
 
     @Transactional
@@ -72,6 +75,12 @@ public class ShowtimeService {
         }
         Movie movie = movieRepository.findById(request.movieId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Selected movie was not found."));
+        if (!"CURRENTLY_RUNNING".equals(movie.getStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Showtimes can only be scheduled for currently playing movies."
+            );
+        }
         Showroom showroom = showroomRepository.findById(request.roomId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Selected showroom was not found."));
         if (showtimeRepository.existsByShowroomRoomIdAndDateTime(showroom.getRoomId(), request.dateTime())) {

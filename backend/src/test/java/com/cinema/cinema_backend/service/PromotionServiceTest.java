@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -72,6 +73,8 @@ class PromotionServiceTest {
         assertEquals(42L, result.promotionId());
         assertEquals(1, result.emailsSent());
         assertEquals(0, result.emailFailures());
+        assertEquals(1, result.lastEmailsSent());
+        org.junit.jupiter.api.Assertions.assertNotNull(result.lastSentAt());
         verify(userRepository).findByPromotionsTrueAndCustomerStatus("ACTIVE");
         ArgumentCaptor<SimpleMailMessage> emailCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mailSender).send(emailCaptor.capture());
@@ -130,6 +133,50 @@ class PromotionServiceTest {
 
         assertEquals(0, result.emailsSent());
         assertEquals(1, result.emailFailures());
+    }
+
+    @Test
+    void resendsSavedPromotionToCurrentActiveSubscribersAndRecordsDelivery() {
+        var promotion = new com.cinema.cinema_backend.model.Promotion(
+                "Spring Movie Special",
+                new BigDecimal("15.00"),
+                LocalDate.now(),
+                LocalDate.now().plusDays(7)
+        );
+        org.springframework.test.util.ReflectionTestUtils.setField(promotion, "promotionId", 42L);
+        User subscribedCustomer = new User(
+                "Alex", "Customer", "alex@example.com", "hash", true, "CUSTOMER", "ACTIVE"
+        );
+        when(promotionRepository.findById(42L)).thenReturn(Optional.of(promotion));
+        when(userRepository.findByPromotionsTrueAndCustomerStatus("ACTIVE"))
+                .thenReturn(List.of(subscribedCustomer));
+
+        var result = promotionService.resendToSubscribers(42L);
+
+        assertEquals(42L, result.promotionId());
+        assertEquals(1, result.emailsSent());
+        assertEquals(1, result.lastEmailsSent());
+        org.junit.jupiter.api.Assertions.assertNotNull(result.lastSentAt());
+        verify(mailSender).send(any(SimpleMailMessage.class));
+        verify(promotionRepository).save(promotion);
+    }
+
+    @Test
+    void doesNotResendExpiredPromotion() {
+        var promotion = new com.cinema.cinema_backend.model.Promotion(
+                "Expired Movie Special",
+                new BigDecimal("15.00"),
+                LocalDate.now().minusDays(8),
+                LocalDate.now().minusDays(1)
+        );
+        when(promotionRepository.findById(42L)).thenReturn(Optional.of(promotion));
+
+        assertThrows(
+                ResponseStatusException.class,
+                () -> promotionService.resendToSubscribers(42L)
+        );
+
+        verify(mailSender, never()).send(any(SimpleMailMessage.class));
     }
 
     private CreatePromotionRequest request(LocalDate startDate, LocalDate endDate) {

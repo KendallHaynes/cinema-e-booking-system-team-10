@@ -64,6 +64,14 @@ export function createPromotion(details) {
   return post('/api/promotions/admin', details);
 }
 
+export function getPromotionHistory() {
+  return request('/api/promotions/admin');
+}
+
+export function resendPromotion(promotionId) {
+  return post(`/api/promotions/admin/${promotionId}/send`, {});
+}
+
 export function logoutAccount() {
   return post('/api/auth/logout', {});
 }

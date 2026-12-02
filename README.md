@@ -2,7 +2,7 @@
 
 A React/Vite frontend, Spring Boot REST API, and MySQL database for movie
 browsing, authenticated admin movie/showtime/promotion management, and a
-customer booking flow through a mock payment page, alongside registration,
+customer booking and checkout flow, personalized recommendations, alongside registration,
 profiles, favorites, and subscriber-only promotion emails.
 
 ## Requirements
@@ -102,7 +102,7 @@ session cookies work.
 ### 4. Seed the local demo admin and showtimes (opt-in)
 
 The demo seeder is disabled during normal starts. To create/update the local
-admin and ensure every movie in the catalog has three future showtimes with
+admin and ensure every currently playing movie has three future showtimes with
 seat maps:
 
 1. Stop the normal backend with **Control+C** in Terminal 1.
@@ -160,6 +160,35 @@ showtimes the next time the opt-in seeder runs.
 - **Favorites:** select the heart on a movie to save/remove it. Signed-in
   favorites persist in MySQL across sessions; guest favorites remain in that
   browser.
+- **AI recommendations:** signed-in customers see recommendations generated
+  by Google Gemini based on summarized favorite-genre counts and the movie
+  catalog, with up to three suggestions. The backend does not send account identifiers, payment data,
+  favorite movie records, or order/transaction history to Gemini. Configure
+  `GEMINI_API_KEY` in the backend process; the key must never be placed in the
+  frontend or committed to source control.
+
+To enable Gemini recommendations locally, create an API key in
+[Google AI Studio](https://aistudio.google.com/app/apikey), then enter it using
+a hidden prompt in the same terminal before starting the backend:
+
+```sh
+cd backend
+read -rs "GEMINI_API_KEY?Gemini API key (input hidden): "
+printf '\n'
+export GEMINI_API_KEY
+./mvnw spring-boot:run
+```
+
+The backend uses `gemini-3.5-flash-lite` by default. To choose another model
+supported by your Google AI Studio account, set `GEMINI_MODEL` before starting
+the backend. The AI
+recommendation request sends only favorite-genre counts and catalog entries
+(movie ID, title, genre, and status); it does not send user IDs, names, email
+addresses, payment information, or booking history. A missing key or provider
+failure is shown as an error in the recommendation area rather than silently
+returning non-AI results. Google AI Studio offers no-cost Gemini API usage for
+eligible models and accounts, subject to current quotas, rate limits, region,
+and Google terms; check Google AI Studio for current availability.
 
 ## Granting an account admin access
 
@@ -210,13 +239,14 @@ screenings.
 Customers select a movie and database-backed showtime, choose ticket quantities
 and available seats, then continue to checkout. Checkout requires a signed-in
 customer; the current booking selection remains in the browser during login.
-Selecting a seat holds it for the browser’s server session. Other sessions see
-it as unavailable. Deselecting a seat, replacing the selection, signing out,
-or session expiration releases the corresponding hold.
-The order summary shows movie, showtime, seat labels, ticket types/prices, and
-the total before tax. Customers can confirm or change the email for this
-checkout before viewing the mock payment-processing page. No payment is
-processed and no final booking confirmation is issued.
+When the customer reserves and confirms seats, the server rechecks availability
+and creates a persisted booking and ticket records.
+The order summary shows movie, showtime, seat labels, ticket types/prices,
+subtotal, tax, booking fee, and final total. Customers can confirm or change
+the email and select a saved card, or enter a card for checkout. Card numbers
+are encrypted by the backend and only brand/last-four data are exposed. A final
+confirmation page and confirmation email are issued after successful checkout.
+Checkout remains a local demo payment flow: no external payment charge is made.
 
 ### Promotions and subscribed-customer email
 
@@ -226,7 +256,17 @@ The server validates all fields and date ordering, saves the promotion, and
 sends a notification only to active customer accounts that opted in to
 promotion email during registration. The result reports how many messages were
 sent and how many failed. Configure working SMTP before demonstrating this
-feature. Unsubscribed and inactive accounts are not recipients.
+feature. Unsubscribed and inactive accounts are not recipients. The promotion
+history lists saved promotions with the latest email delivery results; admins
+can resend an unexpired promotion to the current eligible subscribers. Expired
+promotions cannot be resent. Older promotion rows created before send tracking
+was added appear with no recorded send history; sending one records its result.
+
+For an existing database, apply the promotion-history migration once:
+
+```sh
+mysql -u root -p cinema_db_schema < database/migrate_promotion_history.sql
+```
 
 ## Deliverable 6 requirements review
 
@@ -240,11 +280,14 @@ feature. Unsubscribed and inactive accounts are not recipients.
 | Showtime visibility and booking | Customer movie pages load future showtimes from MySQL. Customer selects adult/child/senior quantities and an equal number of available seats. |
 | Seat selection and checkout/login | Guests can select seats. Proceeding to checkout requires customer login and preserves the selection through login. The server verifies availability and ticket count, then marks those seats unavailable for that showtime. |
 | Order summary and email | Summary includes movie, showtime, seats, ticket counts/types, per-ticket prices, and pre-tax total. It starts with the account email and lets the customer confirm or change it before continuing. |
-| Payment page | Displays a payment-processing mockup only. It does not collect card data, process payments, or finalize bookings. |
+| Payment page | Displays saved card information or a demo card-entry form, calculates the final total, and finalizes a local booking. No external payment charge is made. |
 | Architecture, validation, and test readiness | React UI, REST controllers, services, repositories, and MySQL follow a layered architecture. Validation is client- and server-side; backend unit tests cover scheduling, reservations, and seeding. Use the invalid showtime conflict and seat-already-taken paths in the demo. |
 
-The single-server demo tracks temporary holds in memory. A server restart clears
-those holds. MySQL remains the source of truth for booked tickets and the seat map.
+**Reservation behavior note:** The rubric describes a session reservation and
+does not require real-time locking. As requested, this implementation instead
+persists unavailable seats at checkout so other customers see them as booked.
+No automatic release is implemented; reset demo reservations manually when
+reusing the same seat map.
 
 ## Database and backend references
 
@@ -259,8 +302,7 @@ password updates; `/api/favorites` for protected favorites; `/api/admin/session`
 to verify an administrator role; `/api/movies/admin` for admin-only movie
 creation; `/api/showrooms` and `/api/showtimes` for showtime/seat data;
 `POST /api/showtimes/admin` for admin-only scheduling;
-`PUT /api/showtimes/{showId}/selection` for session holds and authenticated
-`POST /api/showtimes/{showId}/reserve` for checkout seat
+authenticated `POST /api/showtimes/{showId}/reserve` for checkout seat
 reservations; and `POST /api/promotions/admin` for admin-only promotion
 creation and subscriber email delivery.
 
@@ -290,5 +332,6 @@ npm run build
 - User management is not required for this sprint.
 - Promotion emails require recipients to be active and have opted in to
   promotions; delivery failures are reported in the Admin Portal.
-- The payment page is a mockup: no payment is processed and no booking is
-  finalized. Temporary seat holds end when replaced or when the session ends.
+- Checkout creates persisted booking/ticket records and sends a confirmation email.
+  No external payment gateway is called. Seats become unavailable through
+  persisted ticket records and require demo data reset when reused.

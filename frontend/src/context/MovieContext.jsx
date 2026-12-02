@@ -353,6 +353,12 @@ export function MovieProvider({ children }) {
     }
   };
 
+  const navigateOrders = () => {
+    if (!currentUser) { navigateLogin(); return; }
+    setActivePage('orders');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const navigateProfile = () => {
     if (!currentUser) {
       showNotification('Sign in to view and edit your profile.', 'info');
@@ -404,6 +410,7 @@ export function MovieProvider({ children }) {
         navigateLogin,
         navigateForgotPassword,
         navigateProfile,
+        navigateOrders,
         completeLogin,
         logout,
         currentUser,

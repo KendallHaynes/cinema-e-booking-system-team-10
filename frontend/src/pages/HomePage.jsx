@@ -1,6 +1,8 @@
 import { useMovieContext } from '../context/MovieContext';
 import MovieCarousel from '../components/MovieCarousel';
 import MovieCard from '../components/MovieCard';
+import { useEffect, useState } from 'react';
+import { getRecommendations } from '../api/showtimeApi';
 
 export default function HomePage() {
   const {
@@ -11,13 +13,49 @@ export default function HomePage() {
     selectedGenre,
     showFavoritesOnly,
     favorites,
-    clearFilters
+    clearFilters,
+    currentUser
   } = useMovieContext();
 
   const isFiltering =
     (searchQuery && searchQuery.trim().length > 0) ||
     selectedGenre !== 'ALL' ||
     showFavoritesOnly;
+
+  const [recommendationState, setRecommendationState] = useState({
+    userId: null,
+    movies: [],
+    error: ''
+  });
+  useEffect(() => {
+    if (!currentUser) return undefined;
+
+    let ignore = false;
+    getRecommendations(3)
+      .then((result) => {
+        if (!ignore) {
+          setRecommendationState({ userId: currentUser.userId, movies: result, error: '' });
+        }
+      })
+      .catch((error) => {
+        if (!ignore) {
+          setRecommendationState({
+            userId: currentUser.userId,
+            movies: [],
+            error: error.message || 'AI recommendations are currently unavailable.'
+          });
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [currentUser]);
+  const recommendationsReady = Boolean(currentUser)
+    && recommendationState.userId === currentUser.userId;
+  const recommendations = recommendationsReady ? recommendationState.movies : [];
+  const recommendationError = recommendationsReady ? recommendationState.error : '';
+  const recommendationsLoading = Boolean(currentUser) && !recommendationsReady;
 
   // Determine movies to display when filtering / favorites mode
   let displayMovies = movies;
@@ -104,6 +142,26 @@ export default function HomePage() {
           />
 
           {/* Coming Soon Carousel with Horizontal Scroll Arrows */}
+          {currentUser && (
+            <section className="search-results-section" aria-labelledby="recommendations-heading">
+              <div className="results-header-bar">
+                <div>
+                  <span className="results-badge">AI powered</span>
+                  <h1 className="results-title" id="recommendations-heading">Recommended Movies</h1>
+                </div>
+              </div>
+              {recommendationsLoading && <p role="status">Finding movies you may like…</p>}
+              {recommendationError && <p className="registration-error" role="alert">{recommendationError}</p>}
+              {!recommendationsLoading && !recommendationError && recommendations.length === 0 && (
+                <p>No recommendations are available right now.</p>
+              )}
+              {recommendations.length > 0 && (
+                <div className="results-grid">
+                  {recommendations.map((movie) => <MovieCard key={movie.movieId} movie={movie} />)}
+                </div>
+              )}
+            </section>
+          )}
           <MovieCarousel
             title="Coming Soon"
             subtitle="Upcoming Releases • Add to your favorites to receive alerts"

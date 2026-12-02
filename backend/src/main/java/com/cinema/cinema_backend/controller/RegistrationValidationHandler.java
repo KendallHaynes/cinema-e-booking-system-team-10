@@ -15,6 +15,7 @@ import java.util.Map;
         ProfileController.class,
         FavoriteController.class,
         AdminSessionController.class,
+        RecommendationController.class,
         MovieController.class,
         ShowtimeController.class,
         PromotionController.class

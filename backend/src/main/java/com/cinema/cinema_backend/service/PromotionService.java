@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
@@ -60,6 +61,37 @@ public class PromotionService {
                 request.endDate()
         ));
 
+        return sendToSubscribers(promotion);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PromotionResponse> getPromotionHistory() {
+        return promotionRepository.findAllByOrderByPromotionIdDesc().stream()
+                .map(promotion -> toResponse(
+                        promotion,
+                        promotion.getLastEmailsSent(),
+                        promotion.getLastEmailFailures()
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public PromotionResponse resendToSubscribers(Long promotionId) {
+        Promotion promotion = promotionRepository.findById(promotionId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Promotion was not found."
+                ));
+        if (promotion.getEndDate().isBefore(LocalDate.now())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "This promotion has expired and cannot be resent."
+            );
+        }
+        return sendToSubscribers(promotion);
+    }
+
+    private PromotionResponse sendToSubscribers(Promotion promotion) {
         List<User> recipients = userRepository.findByPromotionsTrueAndCustomerStatus("ACTIVE");
         int emailsSent = 0;
         int emailFailures = 0;
@@ -72,12 +104,21 @@ public class PromotionService {
             }
         }
 
+        promotion.recordEmailResult(emailsSent, emailFailures, LocalDateTime.now());
+        promotionRepository.save(promotion);
+        return toResponse(promotion, emailsSent, emailFailures);
+    }
+
+    private PromotionResponse toResponse(Promotion promotion, int emailsSent, int emailFailures) {
         return new PromotionResponse(
                 promotion.getPromotionId(),
                 promotion.getName(),
                 promotion.getDiscountPercentage(),
                 promotion.getStartDate(),
                 promotion.getEndDate(),
+                promotion.getLastSentAt(),
+                promotion.getLastEmailsSent(),
+                promotion.getLastEmailFailures(),
                 emailsSent,
                 emailFailures
         );

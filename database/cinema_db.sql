@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS promotions (
     discountPercentage DECIMAL(5,2) NOT NULL,
     startDate DATE NOT NULL,
     endDate DATE NOT NULL,
+    lastSentAt DATETIME NULL,
+    lastEmailsSent INT NOT NULL DEFAULT 0,
+    lastEmailFailures INT NOT NULL DEFAULT 0,
 
     CONSTRAINT chk_promotion_discount
         CHECK (discountPercentage > 0 AND discountPercentage <= 100),

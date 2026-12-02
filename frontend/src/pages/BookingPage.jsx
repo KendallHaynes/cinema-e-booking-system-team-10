@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { confirmCheckoutEmail, getShowtimeSeats, selectShowtimeSeats } from '../api/showtimeApi';
+import { confirmCheckoutEmail, getShowtimeSeats, selectShowtimeSeats, submitCheckout } from '../api/showtimeApi';
+import { getProfile } from '../api/authApi';
 import { useMovieContext } from '../context/MovieContext';
 
 const TICKET_TYPES = {
@@ -44,6 +45,13 @@ export default function BookingPage() {
     navigateHome
   } = useMovieContext();
   const [seatResult, setSeatResult] = useState({ showId: null, seats: [], error: '' });
+  const [savedCards, setSavedCards] = useState([]);
+  const [selectedCardId, setSelectedCardId] = useState('');
+  const [confirmation, setConfirmation] = useState(null);
+  const [newCardNumber, setNewCardNumber] = useState('');
+  const [newCardMonth, setNewCardMonth] = useState('12');
+  const [newCardYear, setNewCardYear] = useState(String(new Date().getFullYear()));
+  const [savedCardsError, setSavedCardsError] = useState('');
   const [validationError, setValidationError] = useState('');
   const [reservingSeats, setReservingSeats] = useState(false);
   const selectedShowId = selectedShowtime?.showId;
@@ -82,6 +90,26 @@ export default function BookingPage() {
       ignore = true;
     };
   }, [selectedShowId, checkoutStep]);
+
+  useEffect(() => {
+    if (!currentUser) return undefined;
+    let ignore = false;
+    getProfile()
+      .then((profile) => {
+        if (!ignore) {
+          setSavedCards(profile.paymentCards || []);
+          setSavedCardsError('');
+        }
+      })
+      .catch((error) => {
+        if (!ignore) {
+          setSavedCardsError(error.message || 'Could not load your saved payment cards.');
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [currentUser]);
 
   if (!selectedMovie || !selectedShowtime) {
     return (
@@ -156,6 +184,27 @@ export default function BookingPage() {
     setReservingSeats(true);
     try {
       await beginCheckout();
+    } finally {
+      setReservingSeats(false);
+    }
+  }
+
+  async function placeOrder() {
+    setValidationError('');
+    setReservingSeats(true);
+    try {
+      const result = await submitCheckout({
+        showId: selectedShowId,
+        showSeatIds: selectedSeats,
+        ticketCounts,
+        confirmationEmail: checkoutEmail,
+        cardId: selectedCardId ? Number(selectedCardId) : null,
+        newCard: selectedCardId ? null : { cardNumber: newCardNumber, expirationMonth: Number(newCardMonth), expirationYear: Number(newCardYear) }
+      });
+      setConfirmation(result);
+      setCheckoutStep('confirmation');
+    } catch (error) {
+      setValidationError(error.message);
     } finally {
       setReservingSeats(false);
     }
@@ -340,37 +389,53 @@ export default function BookingPage() {
 
       {checkoutStep === 'payment' && (
         <section className="booking-section-card sprint3-checkout-card" aria-labelledby="payment-heading">
-          <h2 id="payment-heading">Payment Processing</h2>
-          <p className="registration-intro">Demo payment page — no payment information is collected and no charge is processed.</p>
-          <div className="sprint3-mock-payment" aria-label="Payment processing mockup">
-            <div className="sprint3-mock-payment-heading">
-              <span className="sprint3-mock-payment-icon" aria-hidden="true">▣</span>
-              <div>
-                <h3>Secure checkout</h3>
-                <p>Payment gateway mockup</p>
-              </div>
+          <h2 id="payment-heading">Payment</h2>
+          {savedCardsError && <p className="registration-error" role="alert">{savedCardsError}</p>}
+          {savedCards.length > 0 ? (
+            <>
+              <p className="registration-intro">Choose one of your saved payment cards.</p>
+              <label>Saved card
+                <select value={selectedCardId} onChange={(event) => setSelectedCardId(event.target.value)}>
+                  <option value="">Select a card</option>
+                  {savedCards.map((card) => <option key={card.cardId} value={card.cardId}>{card.brand || 'Card'} ending in {card.lastFour} — expires {card.expirationDate}</option>)}
+                </select>
+              </label>
+            </>
+          ) : (
+            <div>
+              <p className="registration-intro">No saved card is available. Enter a card for this checkout.</p>
+              <label>Card number<input value={newCardNumber} onChange={(event)=>setNewCardNumber(event.target.value)} placeholder="4242 4242 4242 4242" /></label>
+              <div className="sprint3-mock-payment-fields"><label>Expiration month<input value={newCardMonth} onChange={(event)=>setNewCardMonth(event.target.value)} /></label><label>Expiration year<input value={newCardYear} onChange={(event)=>setNewCardYear(event.target.value)} /></label></div>
             </div>
-            <label>Payment method
-              <select disabled defaultValue="card">
-                <option value="card">Credit or debit card</option>
-              </select>
-            </label>
-            <label>Card number
-              <input disabled value="••••  ••••  ••••  ••••" readOnly />
-            </label>
-            <div className="sprint3-mock-payment-fields">
-              <label>Expiration date<input disabled value="MM / YY" readOnly /></label>
-              <label>Security code<input disabled value="•••" readOnly /></label>
-            </div>
-            <button type="button" className="registration-submit" disabled>Payment processing unavailable in this demo</button>
-          </div>
+          )}
+          {validationError && <p role="alert" className="registration-error">{validationError}</p>}
           <div className="sprint3-payment-summary">
             <p><strong>{selectedMovie.title}</strong> · {selectedSeatLabels.join(', ')}</p>
             <p>Confirmation email: {checkoutEmail}</p>
-            <p>Total before tax: <strong>${total.toFixed(2)}</strong></p>
-            <p>Seats are reserved for this showtime. No booking confirmation is issued from this mock page.</p>
+            <p>Subtotal: <strong>${total.toFixed(2)}</strong></p>
+            <p>Tax (7.5%): <strong>${(total * 0.075).toFixed(2)}</strong></p>
+            <p>Booking fee: <strong>$1.75</strong></p>
+            <p>Total: <strong>${(total * 1.075 + 1.75).toFixed(2)}</strong></p>
           </div>
-          <button type="button" className="ces-back-btn" onClick={() => setCheckoutStep('summary')}>Back to order summary</button>
+          <div className="sprint3-checkout-actions">
+            <button type="button" className="ces-back-btn" onClick={() => setCheckoutStep('summary')}>Back</button>
+            <button type="button" className="registration-submit" disabled={(savedCards.length > 0 ? !selectedCardId : newCardNumber.replace(/\s/g,'').length < 13) || reservingSeats} onClick={placeOrder}>{reservingSeats ? 'Processing…' : 'Confirm and Pay'}</button>
+          </div>
+        </section>
+      )}
+
+      {checkoutStep === 'confirmation' && confirmation && (
+        <section className="booking-section-card sprint3-checkout-card" aria-labelledby="confirmation-heading">
+          <h2 id="confirmation-heading">Order confirmed</h2>
+          <p className="registration-success" role="status">Your booking is complete. A confirmation email was sent to {checkoutEmail}.</p>
+          <dl className="sprint3-order-details">
+            <div><dt>Booking number</dt><dd>{confirmation.bookingNumber}</dd></div>
+            <div><dt>Movie</dt><dd>{confirmation.movieTitle}</dd></div>
+            <div><dt>Showtime</dt><dd>{formatShowtime({ dateTime: confirmation.showDateTime })} · {confirmation.roomName}</dd></div>
+            <div><dt>Seats</dt><dd>{confirmation.seats.join(', ')}</dd></div>
+            <div className="sprint3-order-total"><dt>Total paid</dt><dd>${confirmation.total.toFixed(2)}</dd></div>
+          </dl>
+          <button type="button" className="ces-btn btn-primary" onClick={navigateHome}>Back to Movies</button>
         </section>
       )}
     </div>

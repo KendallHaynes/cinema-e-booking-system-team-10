@@ -88,6 +88,7 @@ class DemoDataSeederTest {
     void createsThreeDefaultShowtimesAndSeatMapsForAMovieWithoutFutureShows() {
         Movie movie = new Movie();
         movie.setMovieId(5L);
+        movie.setStatus("CURRENTLY_RUNNING");
         when(passwordEncoder.encode("local-demo-password")).thenReturn("encoded-password");
         when(userRepository.findByEmail("kndllhaynes@gmail.com")).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -116,6 +117,22 @@ class DemoDataSeederTest {
 
         verify(showtimeRepository, org.mockito.Mockito.times(3)).saveAndFlush(any());
         verify(showSeatRepository, org.mockito.Mockito.times(3)).saveAll(any());
+    }
+
+    @Test
+    void doesNotSeedShowtimesForComingSoonMovies() {
+        Movie movie = new Movie();
+        movie.setMovieId(5L);
+        movie.setStatus("COMING_SOON");
+        when(passwordEncoder.encode("local-demo-password")).thenReturn("encoded-password");
+        when(userRepository.findByEmail("kndllhaynes@gmail.com")).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(movieRepository.findAll(any(Sort.class))).thenReturn(List.of(movie));
+
+        createSeeder(true, "local-demo-password").run();
+
+        verify(showroomRepository, never()).findAllByOrderByNameAsc();
+        verify(showtimeRepository, never()).saveAndFlush(any());
     }
 
     private DemoDataSeeder createSeeder(boolean enabled, String password) {

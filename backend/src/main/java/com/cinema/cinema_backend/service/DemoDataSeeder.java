@@ -77,7 +77,9 @@ public class DemoDataSeeder implements CommandLineRunner {
     }
 
     private void seedDefaultShowtimes() {
-        List<Movie> movies = movieRepository.findAll(Sort.by("movieId"));
+        List<Movie> movies = movieRepository.findAll(Sort.by("movieId")).stream()
+                .filter(movie -> "CURRENTLY_RUNNING".equals(movie.getStatus()))
+                .toList();
         if (movies.isEmpty()) {
             return;
         }

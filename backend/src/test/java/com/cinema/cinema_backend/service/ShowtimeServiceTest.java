@@ -29,6 +29,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -75,7 +76,9 @@ class ShowtimeServiceTest {
     void rejectsDuplicateRoomAndDateTime() {
         Showroom room = org.mockito.Mockito.mock(Showroom.class);
         when(room.getRoomId()).thenReturn(2L);
-        when(movieRepository.findById(1L)).thenReturn(Optional.of(new Movie()));
+        Movie movie = new Movie();
+        movie.setStatus("CURRENTLY_RUNNING");
+        when(movieRepository.findById(1L)).thenReturn(Optional.of(movie));
         when(showroomRepository.findById(2L)).thenReturn(Optional.of(room));
         when(showtimeRepository.existsByShowroomRoomIdAndDateTime(eq(2L), any())).thenReturn(true);
 
@@ -90,6 +93,39 @@ class ShowtimeServiceTest {
 
         assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
         verify(seatRepository, never()).findByShowroomRoomIdOrderBySeatRowAscSeatNumberAsc(2L);
+    }
+
+    @Test
+    void doesNotReturnShowtimesForComingSoonMovies() {
+        Movie comingSoon = new Movie();
+        comingSoon.setStatus("COMING_SOON");
+        Showtime showtime = org.mockito.Mockito.mock(Showtime.class);
+        when(showtime.getMovie()).thenReturn(comingSoon);
+        when(showtimeRepository.findByMovieMovieIdAndDateTimeAfterOrderByDateTimeAsc(
+                eq(4L), any()
+        )).thenReturn(List.of(showtime));
+
+        assertTrue(showtimeService.getShowtimes(4L).isEmpty());
+    }
+
+    @Test
+    void rejectsSchedulingComingSoonMovies() {
+        Movie comingSoon = new Movie();
+        comingSoon.setStatus("COMING_SOON");
+        when(movieRepository.findById(1L)).thenReturn(Optional.of(comingSoon));
+
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> showtimeService.schedule(new ScheduleShowtimeRequest(
+                        1L,
+                        2L,
+                        LocalDateTime.now().plusDays(1)
+                ))
+        );
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("currently playing"));
+        verify(showtimeRepository, never()).saveAndFlush(any());
     }
 
     @Test

@@ -8,6 +8,7 @@ export default function Navbar() {
     navigateRegister,
     navigateLogin,
     navigateProfile,
+    navigateOrders,
     currentUser,
     logout,
     selectedGenre,
@@ -26,6 +27,9 @@ export default function Navbar() {
         <div className="navbar-left">
           {currentUser ? (
             <>
+              <button type="button" className="login-action-btn" onClick={navigateOrders}>
+                <span className="login-label">Orders</span>
+              </button>
               <button type="button" className="login-action-btn" onClick={navigateProfile}>
                 <span className="login-label">My Profile</span>
               </button>
